@@ -38,7 +38,9 @@ export const SAVE_USAGE_EFFORT_MAP = {
 
 const cheapest = (ids) => ids.sort((a, b) => CURRENT_MODELS[a].input + CURRENT_MODELS[a].output - (CURRENT_MODELS[b].input + CURRENT_MODELS[b].output))[0];
 
-export const pickModelForTier = (tier) => cheapest(Object.keys(CURRENT_MODELS).filter((id) => CURRENT_MODELS[id].tier === tier));
+// allowed: optional list of model ids to pick from. Returns undefined if none fits.
+export const pickModelForTier = (tier, allowed) =>
+  cheapest(Object.keys(CURRENT_MODELS).filter((id) => CURRENT_MODELS[id].tier === tier && (!allowed || allowed.includes(id))));
 
 export const currentModelForFamily = (family) => cheapest(Object.keys(CURRENT_MODELS).filter((id) => CURRENT_MODELS[id].family === family));
 

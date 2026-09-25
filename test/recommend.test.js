@@ -145,3 +145,51 @@ test('save usage: thinking turns on at 0.85, off cutoff stays 0.3', () => {
   assert.equal(recommend({ thinking: noul(0.3) }, { currentModel: 'sonnet-5', currentThinking: true }, true).thinking, false);
   assert.equal(recommend({ thinking: noul(0.31) }, { currentModel: 'sonnet-5', currentThinking: true }, true).thinking, true);
 });
+
+test('availableModels: falls back to the cheapest available model of the same tier', () => {
+  CURRENT_MODELS['opus-6'] = { family: 'opus', tier: 'heavy', input: 5, output: 25, supportsEffort: true, thinkingToggle: false };
+  CURRENT_MODELS['opus-7'] = { family: 'opus', tier: 'heavy', input: 9, output: 45, supportsEffort: true, thinkingToggle: false };
+  try {
+    const r = recommend({ model_tier: choice('heavy', 0.9) }, { currentModel: 'sonnet-5', availableModels: ['sonnet-5', 'opus-7', 'opus-6'] }, false);
+    assert.equal(r.model, 'opus-6');
+    assert.equal(r.shouldSwitch, true);
+  } finally {
+    delete CURRENT_MODELS['opus-6'];
+    delete CURRENT_MODELS['opus-7'];
+  }
+  // Available pick is used as is; no list means today's behavior.
+  assert.equal(recommend({ model_tier: choice('heavy', 0.9) }, { currentModel: 'sonnet-5', availableModels: ['opus-5.5'] }, false).model, 'opus-5.5');
+  assert.equal(recommend({ model_tier: choice('heavy', 0.9) }, { currentModel: 'sonnet-5' }, false).model, 'opus-5.5');
+});
+
+test('availableModels: keeps the current model when nothing in the tier fits', () => {
+  const r = recommend({ model_tier: choice('heavy', 0.9), depth: choice('quick', 0.9) }, { currentModel: 'sonnet-5', currentEffort: 'high', availableModels: ['sonnet-5', 'haiku-4.5'] }, false);
+  assert.equal(r.model, 'sonnet-5');
+  assert.match(r.reason, /recommended model not available/);
+  assert.equal(r.effort, 'low');
+
+  const vague = recommend({ needs_context: noul(0.9) }, { currentModel: 'opus-5.5', currentEffort: 'high', messageCount: 1, availableModels: ['opus-5.5'] }, false);
+  assert.equal(vague.model, 'opus-5.5');
+  assert.equal(vague.shouldSwitch, false);
+  assert.match(vague.reason, /recommended model not available/);
+});
+
+test('pinned blocks a model change but not effort or thinking', () => {
+  const answers = { model_tier: choice('light', 0.9), depth: choice('quick', 0.9), thinking: noul(0.1) };
+  const r = recommend(answers, { currentModel: 'sonnet-5', currentEffort: 'high', currentThinking: true, pinned: true }, false);
+  assert.equal(r.model, 'sonnet-5');
+  assert.equal(r.effort, 'low');
+  assert.equal(r.thinking, false);
+  assert.equal(r.shouldSwitch, true);
+  assert.match(r.reason, /pinned/);
+
+  assert.equal(recommend({ model_tier: choice('heavy', 0.3) }, { currentModel: 'opus-4.7', pinned: true }, false).model, 'opus-4.7');
+
+  const vague = recommend({ needs_context: noul(0.9) }, { currentModel: 'opus-5.5', messageCount: 1, pinned: true }, false);
+  assert.equal(vague.model, 'opus-5.5');
+  assert.equal(vague.addContextLine, true);
+  assert.match(vague.reason, /pinned/);
+
+  // Nothing blocked, so no pinned mention.
+  assert.doesNotMatch(recommend(answers, { currentModel: 'haiku-4.5', pinned: true }, false).reason, /pinned/);
+});

@@ -2,7 +2,7 @@ import { config } from '../config.js';
 import { CURRENT_MODELS, OLD_MODELS, SAVE_USAGE_MODE, pickModelForTier, currentModelForFamily, effortFor } from '../config/models.js';
 
 const JEV_URL = 'https://api.typesafe.ai/v1/systemone';
-const JEV_TIMEOUT_MS = 30_000;
+export const JEV_TIMEOUT_MS = 3_000;
 
 export const ACT_CONFIDENCE = 0.5;
 export const NOUL_YES = 0.7;
@@ -58,10 +58,22 @@ export const buildJevRequest = (promptText, previousMessages) => ({
   questions: QUESTIONS,
 });
 
-export function recommend(answers = {}, { currentModel, currentEffort, currentThinking, messageCount = 0 } = {}, saveUsage = SAVE_USAGE_MODE) {
+// Applies pinned and availableModels to a model pick. Returns [model, note]; note is set when the pick was changed.
+function allowModel(model, { currentModel, pinned, availableModels }) {
+  if (model === currentModel) return [model];
+  if (pinned) return [currentModel, 'pinned, kept model'];
+  if (!availableModels || availableModels.includes(model)) return [model];
+  const fallback = pickModelForTier(CURRENT_MODELS[model].tier, availableModels);
+  if (fallback) return [fallback, `${model} not available, picked ${fallback}`];
+  return [currentModel, 'recommended model not available'];
+}
+
+export function recommend(answers = {}, input = {}, saveUsage = SAVE_USAGE_MODE) {
+  const { currentModel, currentEffort, currentThinking, messageCount = 0 } = input;
   const tier = answers.model_tier;
   const depth = answers.depth;
   const thinkingScore = answers.thinking?.noul;
+  const keepSettings = (reason) => ({ model: currentModel, effort: currentEffort ?? null, thinking: currentThinking ?? null, shouldSwitch: false, addContextLine: true, contextLine: CONTEXT_LINE, saveUsageMode: saveUsage, reason });
   const withSwitch = (rec) => ({
     ...rec,
     // null effort/thinking means "not controllable" on that model, so it never counts as a change.
@@ -75,10 +87,11 @@ export function recommend(answers = {}, { currentModel, currentEffort, currentTh
 
   // Step A: vague message.
   if (answers.needs_context?.noul >= NOUL_YES) {
-    if (messageCount <= 2) {
-      return withSwitch({ model: 'haiku-4.5', effort: null, thinking: false, addContextLine: true, reason: 'vague early message, switched to Haiku' });
-    }
-    return { model: currentModel, effort: currentEffort ?? null, thinking: currentThinking ?? null, shouldSwitch: false, addContextLine: true, contextLine: CONTEXT_LINE, saveUsageMode: saveUsage, reason: 'vague message mid-chat, kept settings' };
+    if (messageCount > 2) return keepSettings('vague message mid-chat, kept settings');
+    const [model, note] = allowModel('haiku-4.5', input);
+    // Effort null / thinking off only make sense on the light model, so a blocked switch keeps everything.
+    if (note && model === currentModel) return keepSettings(`vague early message, ${note}`);
+    return withSwitch({ model, effort: null, thinking: false, addContextLine: true, reason: `vague early message, ${note ?? 'switched to Haiku'}` });
   }
 
   const reasons = [];
@@ -97,6 +110,9 @@ export function recommend(answers = {}, { currentModel, currentEffort, currentTh
     model = currentModelForFamily(OLD_MODELS[currentModel]);
     reasons.push(`moved off old ${currentModel}`);
   }
+  const [allowed, note] = allowModel(model, input);
+  model = allowed;
+  if (note) reasons.push(note);
   const spec = CURRENT_MODELS[model];
 
   // Step C: effort.

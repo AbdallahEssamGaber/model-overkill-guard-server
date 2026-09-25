@@ -52,7 +52,8 @@ npm test               # node:test, no network needed
 | `GET /health` | no | – | `200 OK` | – |
 | `POST /auth/request-otp` | no | `{ email }` | `{ ok: true }` | 400 `invalid_email`, 403 `email_domain_not_allowed`, 429 `too_many_requests`, 502 `otp_send_failed` |
 | `POST /auth/verify-otp` | no | `{ email, code }` | `{ token }` | 400 `invalid_code_format`, 401 `invalid_or_expired_code`, 403, 429 |
-| `POST /jev/evaluate` | Bearer JWT | `{ promptText, currentModel?, currentEffort?, currentThinking?, previousMessages?, messageCount? }` | Jev response body (`answers`, `model`, `usage`) plus `recommendation` (`model`, `effort`, `thinking`, `shouldSwitch`, `addContextLine`, `contextLine`, `reason`) | 400 `invalid_prompt`, 401 `missing_token` / `invalid_token` / `token_expired`, 502 `jev_error` / `jev_unreachable`, 504 `jev_timeout` |
+| `POST /jev/evaluate` | Bearer JWT | `{ promptText, currentModel?, currentEffort?, currentThinking?, previousMessages?, messageCount?, availableModels?, pinned? }` | Jev response body (`answers`, `model`, `usage`) plus `recommendation` (`model`, `effort`, `thinking`, `shouldSwitch`, `addContextLine`, `contextLine`, `reason`) and `decisionId` (always set; the row is written in the background, so it may be missing if logging failed) | 400 `invalid_prompt`, 401 `missing_token` / `invalid_token` / `token_expired`, 502 `jev_error` / `jev_unreachable`, 504 `jev_timeout` (after 3s) |
+| `POST /jev/outcome` | Bearer JWT | `{ decisionId, outcome }`, outcome one of `auto_switched`, `accepted`, `declined`, `skipped_missing_model`, `not_switched` | `{ ok: true }` | 400 `invalid_outcome`, 401, 404 `decision_not_found` (missing or another user's) |
 
 Rate limits are in memory, per email: 5 code requests per hour and 10 verify attempts per hour.
 
